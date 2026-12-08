@@ -1,0 +1,428 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Flashcards</title>
+<style>
+  :root {
+    --bg: #f6f5f2; --card: #fff; --text: #1f2328; --muted: #6b7078;
+    --line: #e3e1dc; --accent: #2f6fdf; --good: #2e8b57; --bad: #c8463d;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #17181b; --card: #22242a; --text: #e8e9ec; --muted: #9aa0a8;
+            --line: #33363d; --accent: #6b9cff; --good: #4fbf83; --bad: #e46a61; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 16px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif;
+         background: var(--bg); color: var(--text); }
+  main { max-width: 680px; margin: 0 auto; padding: 16px; }
+  header { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
+  h1 { font-size: 20px; margin: 0; }
+  nav button { margin-left: 4px; }
+  button, select, input[type=number] {
+    font: inherit; color: inherit; background: var(--card); border: 1px solid var(--line);
+    border-radius: 8px; padding: 6px 12px; cursor: pointer;
+  }
+  button:hover { border-color: var(--accent); }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .panel { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 16px; margin-top: 16px; }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(90px, 1fr)); gap: 8px; margin-top: 12px; }
+  .stat { text-align: center; padding: 8px; border: 1px solid var(--line); border-radius: 8px; }
+  .stat b { display: block; font-size: 22px; }
+  .stat span { color: var(--muted); font-size: 13px; }
+  .card { min-height: 280px; display: flex; flex-direction: column; justify-content: center; text-align: center; cursor: pointer; }
+  .topic { color: var(--muted); font-size: 13px; text-transform: uppercase; letter-spacing: .04em; }
+  .front { font-size: 28px; font-weight: 600; margin: 8px 0; }
+  .transcript { color: var(--muted); }
+  .back { border-top: 1px solid var(--line); margin-top: 16px; padding-top: 16px; }
+  .translation { font-size: 22px; }
+  .example { font-style: italic; margin-top: 10px; white-space: pre-line; }
+  .comment { color: var(--muted); font-size: 14px; margin-top: 8px; white-space: pre-line; }
+  .hint { color: var(--muted); font-size: 13px; margin-top: 16px; }
+  .answers { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 12px; }
+  .answers button { padding: 12px; font-size: 17px; }
+  .bad { border-color: var(--bad); color: var(--bad); }
+  .good { border-color: var(--good); color: var(--good); }
+  .progress { height: 4px; background: var(--line); border-radius: 2px; margin-top: 12px; overflow: hidden; }
+  .progress div { height: 100%; background: var(--accent); width: 0; transition: width .2s; }
+  .muted { color: var(--muted); }
+  .hidden { display: none !important; }
+  .speak { border: none; background: none; padding: 2px 6px; font-size: 18px; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Flashcards</h1>
+    <nav>
+      <button id="btnHome">Home</button>
+      <button id="btnExport" title="Save progress to a file">Export</button>
+      <button id="btnImport" title="Load progress from a file">Import</button>
+      <input id="fileImport" type="file" accept=".json" class="hidden">
+    </nav>
+  </header>
+
+  <!-- Home screen -->
+  <section id="home">
+    <div class="panel" id="loadPanel">
+      <p id="loadMsg" class="muted">Loading words.csv…</p>
+      <div class="row hidden" id="loadManual">
+        <button id="btnCsv">Choose CSV file</button>
+        <input id="fileCsv" type="file" accept=".csv" class="hidden">
+      </div>
+    </div>
+
+    <div class="panel hidden" id="setup">
+      <div class="row">
+        <label>Topic:
+          <select id="topic"></select>
+        </label>
+        <label>Direction:
+          <select id="direction">
+            <option value="en">EN → RU</option>
+            <option value="ru">RU → EN</option>
+          </select>
+        </label>
+        <label>New per day:
+          <input id="newPerDay" type="number" min="0" max="200" style="width:80px">
+        </label>
+      </div>
+      <div class="stats" id="stats"></div>
+      <div class="row" style="margin-top:16px">
+        <button class="primary" id="btnStart">Start review</button>
+        <button id="btnCsv2">Load another CSV</button>
+      </div>
+      <p class="hint">Leitner boxes: "Know it" moves a card to the next box
+        (intervals of 1, 2, 4, 8 and 16 days), "Don't know" sends it back to box 1.
+        Progress is stored in this browser; use Export and Import to move it between devices.</p>
+    </div>
+  </section>
+
+  <!-- Review -->
+  <section id="review" class="hidden">
+    <div class="progress"><div id="bar"></div></div>
+    <p class="muted" id="counter" style="margin:8px 0 0"></p>
+    <div class="panel card" id="card">
+      <div class="topic" id="cTopic"></div>
+      <div class="front" id="cFront"></div>
+      <div class="transcript" id="cTranscript"></div>
+      <div class="back hidden" id="cBack">
+        <div class="translation" id="cTranslation"></div>
+        <div class="example" id="cExample"></div>
+        <div class="comment" id="cComment"></div>
+      </div>
+      <div class="hint" id="cHint">Click the card or press Space to flip it</div>
+    </div>
+    <div class="answers hidden" id="answers">
+      <button class="bad" id="btnBad">Don't know <span class="muted">(1)</span></button>
+      <button class="good" id="btnGood">Know it <span class="muted">(2)</span></button>
+    </div>
+  </section>
+
+  <!-- End of session -->
+  <section id="done" class="hidden">
+    <div class="panel" style="text-align:center">
+      <p style="font-size:22px;margin:0 0 8px">All done!</p>
+      <p class="muted" id="doneMsg"></p>
+      <button class="primary" id="btnBack">Back to home</button>
+    </div>
+  </section>
+</main>
+
+<script>
+const INTERVALS = [0, 1, 2, 4, 8, 16]; // days for boxes 1..5
+const MAX_BOX = 5;
+const LS_PROGRESS = "fc_progress_v1";
+const LS_SETTINGS = "fc_settings_v1";
+const LS_CSV = "fc_csv_v1";
+
+let cards = [];      // {id, topic, word, transcript, translation, example, comment}
+let progress = {};   // id -> {box, due, seen}
+let settings = { topic: "", direction: "en", newPerDay: 20 };
+let queue = [], current = null, flipped = false, sessionTotal = 0, sessionGood = 0;
+
+const $ = id => document.getElementById(id);
+
+// ---------- storage ----------
+function lsGet(key, fallback) {
+  try { const v = localStorage.getItem(key); return v ? JSON.parse(v) : fallback; }
+  catch { return fallback; }
+}
+function lsSet(key, value) {
+  try { localStorage.setItem(key, JSON.stringify(value)); } catch {}
+}
+
+// ---------- dates ----------
+function today() {
+  const d = new Date();
+  return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+}
+function addDays(dateStr, n) {
+  const d = new Date(dateStr + "T00:00:00");
+  d.setDate(d.getDate() + n);
+  return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+}
+
+// ---------- CSV ----------
+// Tolerant parser: spaces around fields, quotes, "" inside quotes, line breaks inside quotes.
+function parseCSV(text) {
+  text = text.replace(/^﻿/, "");
+  const rows = []; let row = []; let i = 0; const n = text.length;
+  while (i < n) {
+    while (i < n && (text[i] === " " || text[i] === "\t")) i++;
+    let field = "";
+    if (text[i] === '"') {
+      i++;
+      while (i < n) {
+        if (text[i] === '"') {
+          if (text[i + 1] === '"') { field += '"'; i += 2; }
+          else { i++; break; }
+        } else field += text[i++];
+      }
+      while (i < n && text[i] !== "," && text[i] !== "\n" && text[i] !== "\r") field += text[i++];
+    } else {
+      while (i < n && text[i] !== "," && text[i] !== "\n" && text[i] !== "\r") field += text[i++];
+    }
+    row.push(field.split("\n").map(s => s.trim()).filter(Boolean).join("\n").trim());
+    if (text[i] === ",") { i++; continue; }
+    if (text[i] === "\r") i++;
+    if (text[i] === "\n") i++;
+    rows.push(row); row = [];
+  }
+  if (row.length) rows.push(row);
+  return rows.filter(r => r.some(c => c));
+}
+
+function loadCards(text) {
+  const rows = parseCSV(text);
+  if (rows.length < 2) throw new Error("The file has no word rows");
+  const seen = new Set(), list = [];
+  for (const r of rows.slice(1)) {
+    const [topic = "", word = "", transcript = "", translation = "", example = "", comment = ""] = r;
+    if (!word) continue;
+    // Identical words with different meanings get ids "word", "word #2", "word #3"...
+    let id = word.toLowerCase(), k = 1;
+    while (seen.has(id)) id = word.toLowerCase() + " #" + (++k);
+    seen.add(id);
+    list.push({ id, topic: topic || "no topic", word, transcript, translation, example, comment });
+  }
+  return list;
+}
+
+function useCsv(text, source) {
+  cards = loadCards(text);
+  $("loadMsg").textContent = `Words loaded: ${cards.length} (${source})`;
+  $("loadManual").classList.add("hidden");
+  $("setup").classList.remove("hidden");
+  fillTopics();
+  renderStats();
+}
+
+async function init() {
+  progress = lsGet(LS_PROGRESS, {});
+  settings = Object.assign(settings, lsGet(LS_SETTINGS, {}));
+  $("direction").value = settings.direction;
+  $("newPerDay").value = settings.newPerDay;
+  try {
+    const res = await fetch("words.csv", { cache: "no-store" });
+    if (!res.ok) throw new Error(res.status);
+    useCsv(await res.text(), "words.csv");
+  } catch {
+    const saved = lsGet(LS_CSV, null);
+    if (saved) { useCsv(saved, "previously saved file"); return; }
+    $("loadMsg").textContent = "Could not open words.csv. If the page is opened as a local file, choose the CSV manually.";
+    $("loadManual").classList.remove("hidden");
+  }
+}
+
+function pickCsv() { $("fileCsv").click(); }
+$("btnCsv").onclick = pickCsv;
+$("btnCsv2").onclick = pickCsv;
+$("fileCsv").onchange = async e => {
+  const f = e.target.files[0]; if (!f) return;
+  const text = await f.text();
+  try { useCsv(text, f.name); lsSet(LS_CSV, text); }
+  catch (err) { alert(err.message); }
+  e.target.value = "";
+};
+
+// ---------- home screen ----------
+function fillTopics() {
+  const counts = {};
+  cards.forEach(c => counts[c.topic] = (counts[c.topic] || 0) + 1);
+  const sel = $("topic");
+  sel.innerHTML = `<option value="">All topics (${cards.length})</option>` +
+    Object.keys(counts).sort((a, b) => counts[b] - counts[a])
+      .map(t => `<option value="${escapeHtml(t)}">${escapeHtml(t)} (${counts[t]})</option>`).join("");
+  sel.value = counts[settings.topic] ? settings.topic : "";
+}
+
+function filtered() {
+  return settings.topic ? cards.filter(c => c.topic === settings.topic) : cards;
+}
+
+function newSeenToday() {
+  return Object.values(progress).filter(p => p.seen === today()).length;
+}
+
+function renderStats() {
+  const list = filtered(), t = today();
+  let due = 0, fresh = 0, learned = 0; const boxes = [0, 0, 0, 0, 0, 0];
+  for (const c of list) {
+    const p = progress[c.id];
+    if (!p) { fresh++; continue; }
+    boxes[p.box]++;
+    if (p.due <= t) due++;
+    if (p.box === MAX_BOX) learned++;
+  }
+  const newLeft = Math.max(0, settings.newPerDay - newSeenToday());
+  $("stats").innerHTML = [
+    ["Due for review", due], ["New today", Math.min(newLeft, fresh)], ["Not started", fresh],
+    ["Box 1", boxes[1]], ["Box 2", boxes[2]], ["Box 3", boxes[3]],
+    ["Box 4", boxes[4]], ["Learned (5)", learned],
+  ].map(([l, v]) => `<div class="stat"><b>${v}</b><span>${l}</span></div>`).join("");
+}
+
+$("topic").onchange = e => { settings.topic = e.target.value; lsSet(LS_SETTINGS, settings); renderStats(); };
+$("direction").onchange = e => { settings.direction = e.target.value; lsSet(LS_SETTINGS, settings); };
+$("newPerDay").onchange = e => {
+  settings.newPerDay = Math.max(0, parseInt(e.target.value, 10) || 0);
+  e.target.value = settings.newPerDay; lsSet(LS_SETTINGS, settings); renderStats();
+};
+
+function show(section) {
+  ["home", "review", "done"].forEach(s => $(s).classList.toggle("hidden", s !== section));
+}
+
+// ---------- review ----------
+function shuffle(a) {
+  for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; }
+  return a;
+}
+
+function startSession() {
+  const t = today(), list = filtered();
+  const due = list.filter(c => progress[c.id] && progress[c.id].due <= t);
+  const newLeft = Math.max(0, settings.newPerDay - newSeenToday());
+  const fresh = list.filter(c => !progress[c.id]).slice(0, newLeft);
+  queue = shuffle([...due, ...fresh]);
+  sessionTotal = queue.length; sessionGood = 0;
+  if (!queue.length) {
+    $("doneMsg").textContent = "No cards for today. Increase the number of new words or pick another topic.";
+    show("done"); return;
+  }
+  show("review");
+  nextCard();
+}
+$("btnStart").onclick = startSession;
+
+function nextCard() {
+  if (!queue.length) {
+    $("doneMsg").textContent = `Cards reviewed: ${sessionTotal}. Correct on the first try: ${sessionGood}.`;
+    show("done"); return;
+  }
+  current = queue[0]; flipped = false;
+  const en = settings.direction === "en";
+  $("cTopic").textContent = current.topic;
+  $("cFront").innerHTML = en
+    ? escapeHtml(current.word) + ` <button class="speak" title="Pronounce" onclick="event.stopPropagation();speak()">🔊</button>`
+    : escapeHtml(current.translation || "—");
+  $("cTranscript").textContent = en ? current.transcript : "";
+  $("cTranslation").innerHTML = en
+    ? escapeHtml(current.translation || "—")
+    : escapeHtml(current.word) + ` <button class="speak" title="Pronounce" onclick="event.stopPropagation();speak()">🔊</button>` +
+      (current.transcript ? `<div class="transcript">${escapeHtml(current.transcript)}</div>` : "");
+  $("cExample").textContent = current.example;
+  $("cComment").textContent = current.comment;
+  $("cBack").classList.add("hidden");
+  $("answers").classList.add("hidden");
+  $("cHint").classList.remove("hidden");
+  const doneCount = sessionTotal - queue.length;
+  $("counter").textContent = `Remaining: ${queue.length}`;
+  $("bar").style.width = (sessionTotal ? doneCount / sessionTotal * 100 : 0) + "%";
+}
+
+function flip() {
+  if (flipped || !current) return;
+  flipped = true;
+  $("cBack").classList.remove("hidden");
+  $("answers").classList.remove("hidden");
+  $("cHint").classList.add("hidden");
+}
+$("card").onclick = flip;
+
+function answer(known) {
+  if (!flipped || !current) return;
+  const t = today();
+  const p = progress[current.id] || { box: 0, due: t, seen: t };
+  const firstTry = !current._missed;
+  if (known) {
+    p.box = firstTry ? Math.min(MAX_BOX, (p.box || 0) + 1) : 1;
+    p.due = addDays(t, INTERVALS[p.box]);
+    if (firstTry) sessionGood++;
+    queue.shift();
+    delete current._missed;
+  } else {
+    p.box = 1;
+    p.due = addDays(t, INTERVALS[1]);
+    current._missed = true;
+    queue.shift();
+    queue.splice(Math.min(queue.length, 3 + Math.floor(Math.random() * 3)), 0, current); // show again later in this session
+  }
+  progress[current.id] = p;
+  lsSet(LS_PROGRESS, progress);
+  nextCard();
+}
+$("btnGood").onclick = () => answer(true);
+$("btnBad").onclick = () => answer(false);
+
+function speak() {
+  if (!current || !("speechSynthesis" in window)) return;
+  const u = new SpeechSynthesisUtterance(current.word.split("/")[0]);
+  u.lang = "en-US"; speechSynthesis.cancel(); speechSynthesis.speak(u);
+}
+
+document.addEventListener("keydown", e => {
+  if ($("review").classList.contains("hidden")) return;
+  if (e.code === "Space" || e.code === "Enter") { e.preventDefault(); flip(); }
+  else if (e.key === "1") answer(false);
+  else if (e.key === "2") answer(true);
+});
+
+function goHome() { show("home"); renderStats(); }
+$("btnHome").onclick = goHome;
+$("btnBack").onclick = goHome;
+
+// ---------- progress export / import ----------
+$("btnExport").onclick = () => {
+  const blob = new Blob([JSON.stringify({ progress, settings }, null, 1)], { type: "application/json" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = `flashcards-progress-${today()}.json`;
+  a.click(); URL.revokeObjectURL(a.href);
+};
+$("btnImport").onclick = () => $("fileImport").click();
+$("fileImport").onchange = async e => {
+  const f = e.target.files[0]; if (!f) return;
+  try {
+    const data = JSON.parse(await f.text());
+    if (!data.progress) throw new Error("This is not a progress file");
+    if (!confirm("Replace the current progress with the imported one?")) return;
+    progress = data.progress; lsSet(LS_PROGRESS, progress);
+    if (data.settings) { settings = Object.assign(settings, data.settings); lsSet(LS_SETTINGS, settings); }
+    $("direction").value = settings.direction; $("newPerDay").value = settings.newPerDay;
+    if (cards.length) { fillTopics(); renderStats(); }
+  } catch (err) { alert("Could not import: " + err.message); }
+  e.target.value = "";
+};
+
+function escapeHtml(s) {
+  return String(s).replace(/[&<>"']/g, ch => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch]));
+}
+
+init();
+</script>
+</body>
+</html>
