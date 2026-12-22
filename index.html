@@ -27,7 +27,8 @@
   main { max-width: 680px; margin: 0 auto; padding: 16px; }
   header { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
   h1 { font-size: 20px; margin: 0; }
-  nav button { margin-left: 4px; }
+  nav { display: flex; flex-wrap: wrap; gap: 8px; }
+  nav button { margin: 0; flex-shrink: 0; }
   button, select, input[type=number] {
     font: inherit; color: inherit; background: var(--card); border: 1px solid var(--line);
     border-radius: 8px; padding: 6px 12px; cursor: pointer;
@@ -58,7 +59,12 @@
   .comment { color: var(--muted); font-size: 14px; margin-top: 8px; white-space: pre-line; }
   .hint { color: var(--muted); font-size: 13px; margin-top: 16px; }
   .answers { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 12px; }
-  .answers button { padding: 12px; font-size: 17px; }
+  .answers button {
+    display: flex; flex-direction: column; align-items: center; gap: 2px;
+    min-width: 0; padding: 12px; font-size: 17px;
+  }
+  .answer-label, .answer-hint { white-space: nowrap; }
+  .answer-hint { font-size: 13px; line-height: 1.3; }
   .bad { border-color: var(--bad); color: var(--bad); }
   .good { border-color: var(--good); color: var(--good); }
   .progress { height: 4px; background: var(--line); border-radius: 2px; margin-top: 12px; overflow: hidden; }
@@ -153,8 +159,8 @@
       <div class="hint" id="cHint">Click the card or press ↓ to flip it</div>
     </div>
     <div class="answers" id="answers">
-      <button class="bad" id="btnBad">Don't know <span class="muted">(1 / ←)</span></button>
-      <button class="good" id="btnGood">Know it <span class="muted">(2 / →)</span></button>
+      <button class="bad" id="btnBad"><span class="answer-label">Don't know</span><span class="answer-hint muted">(1 / ←)</span></button>
+      <button class="good" id="btnGood"><span class="answer-label">Know it</span><span class="answer-hint muted">(2 / →)</span></button>
     </div>
   </section>
 
