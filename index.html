@@ -29,6 +29,14 @@
   h1 { font-size: 20px; margin: 0; }
   nav { display: flex; flex-wrap: wrap; gap: 8px; }
   nav button { margin: 0; flex-shrink: 0; }
+  .icon-button {
+    display: inline-flex; align-items: center; justify-content: center;
+    width: 42px; height: 42px; padding: 8px;
+  }
+  .icon-button svg {
+    width: 20px; height: 20px; fill: none; stroke: currentColor;
+    stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round;
+  }
   button, select, input[type=number] {
     font: inherit; color: inherit; background: var(--card); border: 1px solid var(--line);
     border-radius: 8px; padding: 6px 12px; cursor: pointer;
@@ -86,12 +94,21 @@
   <header>
     <h1>Flashcards</h1>
     <nav>
-      <button id="btnHome">Home</button>
-      <button id="btnExport" title="Save progress.json">Save progress</button>
-      <button id="btnImport" title="Load progress.json">Load progress</button>
+      <button id="btnHome" class="icon-button" title="Home" aria-label="Home">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/></svg>
+      </button>
+      <button id="btnExport" class="icon-button" title="Save progress to file" aria-label="Save progress to file">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v11m-4-4 4 4 4-4M4 17v4h16v-4"/></svg>
+      </button>
+      <button id="btnImport" class="icon-button" title="Load progress from file" aria-label="Load progress from file">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 14V3m-4 4 4-4 4 4M4 17v4h16v-4"/></svg>
+      </button>
       <input id="fileImport" type="file" accept=".json" class="hidden">
-      <button id="btnCloud" class="hidden" title="Sign in with Google to sync progress between devices">Sign in</button>
-      <button id="btnTheme" title="Switch light / dark theme" aria-label="Switch theme"></button>
+      <button id="btnCloud" class="icon-button hidden" title="Sign in with Google to sync progress between devices" aria-label="Sign in with Google to sync progress between devices">
+        <svg class="icon-sign-in" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3h5a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-5M10 17l5-5-5-5M15 12H3"/></svg>
+        <svg class="icon-sign-out hidden" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h5M14 17l-5-5 5-5M9 12h12"/></svg>
+      </button>
+      <button id="btnTheme" class="icon-button" title="Switch light / dark theme" aria-label="Switch light / dark theme"></button>
     </nav>
   </header>
   <p id="cloudStatus" class="muted" style="font-size:13px;margin:6px 0 0"></p>
@@ -692,13 +709,17 @@ function onCloudUser(user) {
   const btn = $("btnCloud");
   if (!user) {
     cloudDoc = null;
-    btn.textContent = "Sign in";
+    btn.querySelector(".icon-sign-in").classList.remove("hidden");
+    btn.querySelector(".icon-sign-out").classList.add("hidden");
     btn.title = "Sign in with Google to sync progress between devices";
+    btn.setAttribute("aria-label", btn.title);
     cloudStatus("");
     return;
   }
-  btn.textContent = "Sign out";
-  btn.title = "Signed in as " + (user.email || user.uid);
+  btn.querySelector(".icon-sign-in").classList.add("hidden");
+  btn.querySelector(".icon-sign-out").classList.remove("hidden");
+  btn.title = "Sign out of cloud sync";
+  btn.setAttribute("aria-label", btn.title);
   cloudStatus("Syncing…");
   const { fs } = fb;
   cloudDoc = fs.doc(fb.db, "users", user.uid);
