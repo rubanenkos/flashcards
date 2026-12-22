@@ -9,9 +9,17 @@
     --bg: #f6f5f2; --card: #fff; --text: #1f2328; --muted: #6b7078;
     --line: #e3e1dc; --accent: #2f6fdf; --good: #2e8b57; --bad: #c8463d;
   }
+  /* Theme: follows the system unless the user picked one with the toggle (data-theme on <html>) */
+  :root { color-scheme: light; }
   @media (prefers-color-scheme: dark) {
-    :root { --bg: #17181b; --card: #22242a; --text: #e8e9ec; --muted: #9aa0a8;
-            --line: #33363d; --accent: #6b9cff; --good: #4fbf83; --bad: #e46a61; }
+    :root:not([data-theme="light"]) {
+      --bg: #17181b; --card: #22242a; --text: #e8e9ec; --muted: #9aa0a8;
+      --line: #33363d; --accent: #6b9cff; --good: #4fbf83; --bad: #e46a61; color-scheme: dark;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #17181b; --card: #22242a; --text: #e8e9ec; --muted: #9aa0a8;
+    --line: #33363d; --accent: #6b9cff; --good: #4fbf83; --bad: #e46a61; color-scheme: dark;
   }
   * { box-sizing: border-box; }
   body { margin: 0; font: 16px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif;
@@ -25,16 +33,24 @@
     border-radius: 8px; padding: 6px 12px; cursor: pointer;
   }
   button:hover { border-color: var(--accent); }
+  button:disabled { opacity: .5; cursor: default; border-color: var(--line); }
   button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
   .panel { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 16px; margin-top: 16px; }
   .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
-  .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(90px, 1fr)); gap: 8px; margin-top: 12px; }
+  .controls { display: flex; gap: 8px; align-items: flex-end; }
+  .controls label { display: flex; flex-direction: column; gap: 2px; font-size: 13px; color: var(--muted); }
+  .controls label.grow { flex: 1; min-width: 0; }
+  .controls select, .controls input { font-size: 15px; color: var(--text); width: 100%; height: 36px; padding: 4px 6px; }
+  .controls input { width: 4em; text-align: center; }
+  .stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-top: 8px; }
+  #stats { margin-top: 4px; }
   .stat { text-align: center; padding: 8px; border: 1px solid var(--line); border-radius: 8px; }
   .stat b { display: block; font-size: 22px; }
   .stat span { color: var(--muted); font-size: 13px; }
   .card { min-height: 280px; display: flex; flex-direction: column; justify-content: center; text-align: center; cursor: pointer; }
   .topic { color: var(--muted); font-size: 13px; text-transform: uppercase; letter-spacing: .04em; }
   .front { font-size: 28px; font-weight: 600; margin: 8px 0; }
+  .badge { background: var(--accent); color: #fff; border-radius: 6px; padding: 0 6px; font-size: 11px; margin-left: 6px; }
   .transcript { color: var(--muted); }
   .back { border-top: 1px solid var(--line); margin-top: 16px; padding-top: 16px; }
   .translation { font-size: 22px; }
@@ -51,6 +67,13 @@
   .hidden { display: none !important; }
   .speak { border: none; background: none; padding: 2px 6px; font-size: 18px; }
 </style>
+<script>
+  try { var t = localStorage.getItem("fc_theme_v1"); if (t) document.documentElement.dataset.theme = t; } catch (e) {}
+</script>
+<!-- words.js is made by sync.sh; it lets the page load the words when opened as a local file (file://) -->
+<script src="words.js"></script>
+<!-- Firebase settings for cloud sync (see README). Without them the page works offline only. -->
+<script src="firebase-config.js"></script>
 </head>
 <body>
 <main>
@@ -58,45 +81,59 @@
     <h1>Flashcards</h1>
     <nav>
       <button id="btnHome">Home</button>
-      <button id="btnExport" title="Save progress to a file">Export</button>
-      <button id="btnImport" title="Load progress from a file">Import</button>
+      <button id="btnExport" title="Save progress.json">Save progress</button>
+      <button id="btnImport" title="Load progress.json">Load progress</button>
       <input id="fileImport" type="file" accept=".json" class="hidden">
+      <button id="btnCloud" class="hidden" title="Sign in with Google to sync progress between devices">Sign in</button>
+      <button id="btnTheme" title="Switch light / dark theme" aria-label="Switch theme"></button>
     </nav>
   </header>
+  <p id="cloudStatus" class="muted" style="font-size:13px;margin:6px 0 0"></p>
 
   <!-- Home screen -->
   <section id="home">
     <div class="panel" id="loadPanel">
-      <p id="loadMsg" class="muted">Loading words.csv…</p>
-      <div class="row hidden" id="loadManual">
+      <div class="row" style="justify-content:space-between">
+        <span id="loadMsg" class="muted">Loading words.csv…</span>
         <button id="btnCsv">Choose CSV file</button>
         <input id="fileCsv" type="file" accept=".csv" class="hidden">
       </div>
     </div>
 
     <div class="panel hidden" id="setup">
-      <div class="row">
-        <label>Topic:
+      <div class="controls">
+        <label class="grow">Topic
           <select id="topic"></select>
         </label>
-        <label>Direction:
+        <label>Direction
           <select id="direction">
             <option value="en">EN → RU</option>
             <option value="ru">RU → EN</option>
           </select>
         </label>
-        <label>New per day:
-          <input id="newPerDay" type="number" min="0" max="200" style="width:80px">
+        <label>New / day
+          <input id="newPerDay" type="number" min="0" max="200">
         </label>
       </div>
-      <div class="stats" id="stats"></div>
+      <div class="controls" style="margin-top:8px">
+        <label class="grow">New words order
+          <select id="newOrder">
+            <option value="newest">Newest first (end of the CSV)</option>
+            <option value="file">File order</option>
+            <option value="random">Random</option>
+          </select>
+        </label>
+      </div>
+      <div id="stats"></div>
       <div class="row" style="margin-top:16px">
         <button class="primary" id="btnStart">Start review</button>
-        <button id="btnCsv2">Load another CSV</button>
+        <button id="btnMore" title="Study another batch of new words, ignoring the daily limit">Study more</button>
+        <button id="btnPractice" title="Free practice of learned words, RU → EN. Does not change the schedule">Practice learned</button>
       </div>
       <p class="hint">Leitner boxes: "Know it" moves a card to the next box
         (intervals of 1, 2, 4, 8 and 16 days), "Don't know" sends it back to box 1.
-        Progress is stored in this browser; use Export and Import to move it between devices.</p>
+        Progress is kept in this browser. "Save progress" writes it to progress.json
+        (choose the project folder once, Chrome and Edge remember it); "Load progress" reads it back.</p>
     </div>
   </section>
 
@@ -113,11 +150,11 @@
         <div class="example" id="cExample"></div>
         <div class="comment" id="cComment"></div>
       </div>
-      <div class="hint" id="cHint">Click the card or press Space to flip it</div>
+      <div class="hint" id="cHint">Click the card or press ↓ to flip it</div>
     </div>
-    <div class="answers hidden" id="answers">
-      <button class="bad" id="btnBad">Don't know <span class="muted">(1)</span></button>
-      <button class="good" id="btnGood">Know it <span class="muted">(2)</span></button>
+    <div class="answers" id="answers">
+      <button class="bad" id="btnBad">Don't know <span class="muted">(1 / ←)</span></button>
+      <button class="good" id="btnGood">Know it <span class="muted">(2 / →)</span></button>
     </div>
   </section>
 
@@ -126,7 +163,11 @@
     <div class="panel" style="text-align:center">
       <p style="font-size:22px;margin:0 0 8px">All done!</p>
       <p class="muted" id="doneMsg"></p>
-      <button class="primary" id="btnBack">Back to home</button>
+      <div class="row" style="justify-content:center">
+        <button class="primary" id="btnMoreDone" title="Study another batch of new words">Study more</button>
+        <button id="btnPracticeDone" title="Free practice of learned words, RU → EN">Practice learned</button>
+        <button id="btnBack">Back to home</button>
+      </div>
     </div>
   </section>
 </main>
@@ -134,13 +175,19 @@
 <script>
 const INTERVALS = [0, 1, 2, 4, 8, 16]; // days for boxes 1..5
 const MAX_BOX = 5;
+// New words are appended to the end of the CSV, so the last rows are the most recently added ones.
+const RECENT_COUNT = 30;   // size of the "Recently added" set and of the NEW badge range
+const RECENT = "__recent__"; // special value of the topic selector
+// "Practice learned": free RU -> EN practice of cards that reached this box; does not touch the schedule.
+const PRACTICE_MIN_BOX = 3, PRACTICE_BATCH = 20;
 const LS_PROGRESS = "fc_progress_v1";
 const LS_SETTINGS = "fc_settings_v1";
 const LS_CSV = "fc_csv_v1";
 
 let cards = [];      // {id, topic, word, transcript, translation, example, comment}
 let progress = {};   // id -> {box, due, seen}
-let settings = { topic: "", direction: "en", newPerDay: 20 };
+let settings = { topic: "", direction: "en", newPerDay: 20, newOrder: "newest" };
+let practiceMode = false;
 let queue = [], current = null, flipped = false, sessionTotal = 0, sessionGood = 0;
 
 const $ = id => document.getElementById(id);
@@ -164,6 +211,51 @@ function addDays(dateStr, n) {
   d.setDate(d.getDate() + n);
   return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
 }
+
+// ---------- progress file (progress.json in the project folder) ----------
+// Merge two progress maps card by card; the newer answer (larger "at") wins.
+function mergeProgress(a, b) {
+  const out = Object.assign({}, a);
+  for (const [id, rec] of Object.entries(b || {})) {
+    const mine = out[id];
+    if (!mine || (rec.at || 0) > (mine.at || 0)) out[id] = rec;
+  }
+  return out;
+}
+
+// If progress.json sits next to the page (for example on GitHub Pages), read it at start.
+async function loadProgressFile() {
+  try {
+    const res = await fetch("progress.json", { cache: "no-store" });
+    if (!res.ok) return;
+    const data = await res.json();
+    if (!data || typeof data.progress !== "object") return;
+    const hadLocalSettings = localStorage.getItem(LS_SETTINGS) !== null;
+    progress = mergeProgress(progress, data.progress);
+    lsSet(LS_PROGRESS, progress);
+    if (!hadLocalSettings && data.settings) { settings = Object.assign(settings, data.settings); lsSet(LS_SETTINGS, settings); }
+  } catch {}
+}
+
+// True while there are answers that are not yet saved to progress.json.
+let unsaved = false;
+
+function saveProgress(id) {
+  lsSet(LS_PROGRESS, progress);
+  if (cloudUser) cloudQueue(id); // synced to Firestore, no need to warn on close
+  else unsaved = true;
+}
+
+function saveSettings() {
+  settings.at = Date.now(); // lets the newest settings win between devices
+  lsSet(LS_SETTINGS, settings);
+  cloudQueue();
+}
+
+// Browsers only allow their own generic "Leave site?" prompt here (the text cannot be changed).
+window.addEventListener("beforeunload", e => {
+  if (unsaved) { e.preventDefault(); e.returnValue = ""; }
+});
 
 // ---------- CSV ----------
 // Tolerant parser: spaces around fields, quotes, "" inside quotes, line breaks inside quotes.
@@ -206,40 +298,51 @@ function loadCards(text) {
     let id = word.toLowerCase(), k = 1;
     while (seen.has(id)) id = word.toLowerCase() + " #" + (++k);
     seen.add(id);
-    list.push({ id, topic: topic || "no topic", word, transcript, translation, example, comment });
+    list.push({ id, idx: list.length, topic: topic || "no topic", word, transcript, translation, example, comment });
   }
   return list;
 }
 
+function isRecent(c) { return c.idx >= cards.length - RECENT_COUNT; }
+
 function useCsv(text, source) {
   cards = loadCards(text);
   $("loadMsg").textContent = `Words loaded: ${cards.length} (${source})`;
-  $("loadManual").classList.add("hidden");
+  $("btnCsv").textContent = "Load another CSV";
   $("setup").classList.remove("hidden");
   fillTopics();
   renderStats();
 }
 
+function applySettingsToControls() {
+  $("direction").value = settings.direction;
+  $("newOrder").value = settings.newOrder;
+  $("newPerDay").value = settings.newPerDay;
+  if (cards.length) { fillTopics(); renderStats(); }
+}
+
 async function init() {
   progress = lsGet(LS_PROGRESS, {});
   settings = Object.assign(settings, lsGet(LS_SETTINGS, {}));
+  await loadProgressFile();
   $("direction").value = settings.direction;
+  $("newOrder").value = settings.newOrder;
   $("newPerDay").value = settings.newPerDay;
   try {
     const res = await fetch("words.csv", { cache: "no-store" });
     if (!res.ok) throw new Error(res.status);
     useCsv(await res.text(), "words.csv");
   } catch {
+    // Opened as a local file: fetch is blocked there, but words.js (script tag) is not.
+    if (window.WORDS_CSV) { useCsv(window.WORDS_CSV, "words.js"); return; }
     const saved = lsGet(LS_CSV, null);
     if (saved) { useCsv(saved, "previously saved file"); return; }
-    $("loadMsg").textContent = "Could not open words.csv. If the page is opened as a local file, choose the CSV manually.";
-    $("loadManual").classList.remove("hidden");
+    $("loadMsg").textContent = "Could not open words.csv or words.js. Run sync.sh or choose the CSV manually.";
   }
 }
 
 function pickCsv() { $("fileCsv").click(); }
 $("btnCsv").onclick = pickCsv;
-$("btnCsv2").onclick = pickCsv;
 $("fileCsv").onchange = async e => {
   const f = e.target.files[0]; if (!f) return;
   const text = await f.text();
@@ -254,12 +357,14 @@ function fillTopics() {
   cards.forEach(c => counts[c.topic] = (counts[c.topic] || 0) + 1);
   const sel = $("topic");
   sel.innerHTML = `<option value="">All topics (${cards.length})</option>` +
+    `<option value="${RECENT}">Recently added (${Math.min(RECENT_COUNT, cards.length)})</option>` +
     Object.keys(counts).sort((a, b) => counts[b] - counts[a])
       .map(t => `<option value="${escapeHtml(t)}">${escapeHtml(t)} (${counts[t]})</option>`).join("");
-  sel.value = counts[settings.topic] ? settings.topic : "";
+  sel.value = (settings.topic === RECENT || counts[settings.topic]) ? settings.topic : "";
 }
 
 function filtered() {
+  if (settings.topic === RECENT) return cards.filter(isRecent);
   return settings.topic ? cards.filter(c => c.topic === settings.topic) : cards;
 }
 
@@ -278,18 +383,22 @@ function renderStats() {
     if (p.box === MAX_BOX) learned++;
   }
   const newLeft = Math.max(0, settings.newPerDay - newSeenToday());
-  $("stats").innerHTML = [
-    ["Due for review", due], ["New today", Math.min(newLeft, fresh)], ["Not started", fresh],
-    ["Box 1", boxes[1]], ["Box 2", boxes[2]], ["Box 3", boxes[3]],
-    ["Box 4", boxes[4]], ["Learned (5)", learned],
-  ].map(([l, v]) => `<div class="stat"><b>${v}</b><span>${l}</span></div>`).join("");
+  const cell = ([l, v]) => `<div class="stat"><b>${v}</b><span>${l}</span></div>`;
+  const row = items => `<div class="stats">${items.map(cell).join("")}</div>`;
+  $("stats").innerHTML =
+    row([["Due for review", due], ["New today", Math.min(newLeft, fresh)], ["Not started", fresh], ["Learned (5)", learned]]) +
+    row([["Box 1", boxes[1]], ["Box 2", boxes[2]], ["Box 3", boxes[3]], ["Box 4", boxes[4]]]);
+  const pool = learnedPool().length;
+  $("btnPractice").textContent = `Practice learned (${pool})`;
+  $("btnPractice").disabled = pool === 0;
 }
 
-$("topic").onchange = e => { settings.topic = e.target.value; lsSet(LS_SETTINGS, settings); renderStats(); };
-$("direction").onchange = e => { settings.direction = e.target.value; lsSet(LS_SETTINGS, settings); };
+$("topic").onchange = e => { settings.topic = e.target.value; saveSettings(); renderStats(); };
+$("newOrder").onchange = e => { settings.newOrder = e.target.value; saveSettings(); };
+$("direction").onchange = e => { settings.direction = e.target.value; saveSettings(); };
 $("newPerDay").onchange = e => {
   settings.newPerDay = Math.max(0, parseInt(e.target.value, 10) || 0);
-  e.target.value = settings.newPerDay; lsSet(LS_SETTINGS, settings); renderStats();
+  e.target.value = settings.newPerDay; saveSettings(); renderStats();
 };
 
 function show(section) {
@@ -302,45 +411,100 @@ function shuffle(a) {
   return a;
 }
 
-function startSession() {
+// Words without progress, in the chosen order ("file" = as in the CSV).
+function orderedFresh(list) {
+  const fresh = list.filter(c => !progress[c.id]);
+  if (settings.newOrder === "newest") fresh.sort((a, b) => b.idx - a.idx);
+  else if (settings.newOrder === "random") shuffle(fresh);
+  return fresh;
+}
+
+// more = false: today's plan (reviews due + the daily quota of new words).
+// more = true:  one more batch of new words regardless of the daily limit; when there are no
+//               new words left, the cards that are due soonest ("study ahead") fill the batch.
+function startSession(more) {
+  practiceMode = false;
+  cards.forEach(c => delete c._missed);
   const t = today(), list = filtered();
   const due = list.filter(c => progress[c.id] && progress[c.id].due <= t);
-  const newLeft = Math.max(0, settings.newPerDay - newSeenToday());
-  const fresh = list.filter(c => !progress[c.id]).slice(0, newLeft);
-  queue = shuffle([...due, ...fresh]);
+  let fresh = orderedFresh(list);
+  if (more) {
+    const batch = settings.newPerDay > 0 ? settings.newPerDay : 10;
+    fresh = fresh.slice(0, batch);
+    if (fresh.length < batch) {
+      const ahead = list.filter(c => progress[c.id] && progress[c.id].due > t)
+        .sort((a, b) => progress[a.id].due.localeCompare(progress[b.id].due));
+      fresh = fresh.concat(ahead.slice(0, batch - fresh.length));
+    }
+  } else {
+    fresh = fresh.slice(0, Math.max(0, settings.newPerDay - newSeenToday()));
+  }
+  queue = [...fresh, ...shuffle(due)]; // new words first, then reviews
   sessionTotal = queue.length; sessionGood = 0;
   if (!queue.length) {
-    $("doneMsg").textContent = "No cards for today. Increase the number of new words or pick another topic.";
+    $("doneMsg").textContent = more
+      ? "Nothing left to study in this topic."
+      : "No cards due today. Use Study more to continue.";
     show("done"); return;
   }
   show("review");
   nextCard();
 }
-$("btnStart").onclick = startSession;
+function learnedPool() {
+  return filtered().filter(c => progress[c.id] && progress[c.id].box >= PRACTICE_MIN_BOX);
+}
+
+function startPractice() {
+  practiceMode = true;
+  cards.forEach(c => delete c._missed);
+  queue = shuffle(learnedPool()).slice(0, PRACTICE_BATCH);
+  sessionTotal = queue.length; sessionGood = 0;
+  if (!queue.length) {
+    $("doneMsg").textContent = "No learned words yet (box 3 and higher) in this topic. Study some first.";
+    show("done"); return;
+  }
+  show("review");
+  nextCard();
+}
+
+$("btnStart").onclick = () => startSession(false);
+$("btnMore").onclick = () => startSession(true);
+$("btnMoreDone").onclick = () => startSession(true);
+$("btnPractice").onclick = startPractice;
+$("btnPracticeDone").onclick = startPractice;
+
+// Practice is always RU -> EN; regular sessions follow the Direction setting.
+function showsEnglishFirst() { return !practiceMode && settings.direction === "en"; }
 
 function nextCard() {
   if (!queue.length) {
-    $("doneMsg").textContent = `Cards reviewed: ${sessionTotal}. Correct on the first try: ${sessionGood}.`;
+    $("doneMsg").textContent = practiceMode
+      ? `Practiced: ${sessionTotal} cards (RU → EN). Correct on the first try: ${sessionGood}. The schedule was not changed.`
+      : `Cards reviewed: ${sessionTotal}. Correct on the first try: ${sessionGood}.`;
     show("done"); return;
   }
   current = queue[0]; flipped = false;
-  const en = settings.direction === "en";
+  const en = showsEnglishFirst();
   $("cTopic").textContent = current.topic;
+  if (isRecent(current)) {
+    const b = document.createElement("span");
+    b.className = "badge"; b.textContent = "NEW";
+    $("cTopic").appendChild(b);
+  }
   $("cFront").innerHTML = en
-    ? escapeHtml(current.word) + ` <button class="speak" title="Pronounce" onclick="event.stopPropagation();speak()">🔊</button>`
+    ? escapeHtml(current.word) + ` <button class="speak" title="Pronounce (↑)" onclick="event.stopPropagation();speak()">🔊</button>`
     : escapeHtml(current.translation || "—");
   $("cTranscript").textContent = en ? current.transcript : "";
   $("cTranslation").innerHTML = en
     ? escapeHtml(current.translation || "—")
-    : escapeHtml(current.word) + ` <button class="speak" title="Pronounce" onclick="event.stopPropagation();speak()">🔊</button>` +
+    : escapeHtml(current.word) + ` <button class="speak" title="Pronounce (↑)" onclick="event.stopPropagation();speak()">🔊</button>` +
       (current.transcript ? `<div class="transcript">${escapeHtml(current.transcript)}</div>` : "");
   $("cExample").textContent = current.example;
   $("cComment").textContent = current.comment;
   $("cBack").classList.add("hidden");
-  $("answers").classList.add("hidden");
   $("cHint").classList.remove("hidden");
   const doneCount = sessionTotal - queue.length;
-  $("counter").textContent = `Remaining: ${queue.length}`;
+  $("counter").textContent = (practiceMode ? "Practice RU → EN · " : "") + `Remaining: ${queue.length}`;
   $("bar").style.width = (sessionTotal ? doneCount / sessionTotal * 100 : 0) + "%";
 }
 
@@ -348,16 +512,24 @@ function flip() {
   if (flipped || !current) return;
   flipped = true;
   $("cBack").classList.remove("hidden");
-  $("answers").classList.remove("hidden");
   $("cHint").classList.add("hidden");
 }
 $("card").onclick = flip;
 
 function answer(known) {
-  if (!flipped || !current) return;
+  if (!current) return;
+  if (practiceMode) { // free practice: only the session queue changes
+    const firstTry = !current._missed;
+    queue.shift();
+    if (known) { if (firstTry) sessionGood++; delete current._missed; }
+    else { current._missed = true; queue.splice(Math.min(queue.length, 3 + Math.floor(Math.random() * 3)), 0, current); }
+    nextCard();
+    return;
+  }
   const t = today();
   const p = progress[current.id] || { box: 0, due: t, seen: t };
   const firstTry = !current._missed;
+  p.at = Date.now(); // lets progress from different sources be merged card by card
   if (known) {
     p.box = firstTry ? Math.min(MAX_BOX, (p.box || 0) + 1) : 1;
     p.due = addDays(t, INTERVALS[p.box]);
@@ -372,7 +544,7 @@ function answer(known) {
     queue.splice(Math.min(queue.length, 3 + Math.floor(Math.random() * 3)), 0, current); // show again later in this session
   }
   progress[current.id] = p;
-  lsSet(LS_PROGRESS, progress);
+  saveProgress(current.id);
   nextCard();
 }
 $("btnGood").onclick = () => answer(true);
@@ -386,22 +558,57 @@ function speak() {
 
 document.addEventListener("keydown", e => {
   if ($("review").classList.contains("hidden")) return;
-  if (e.code === "Space" || e.code === "Enter") { e.preventDefault(); flip(); }
-  else if (e.key === "1") answer(false);
-  else if (e.key === "2") answer(true);
+  if (e.key === "ArrowDown") { e.preventDefault(); flip(); }
+  else if (e.key === "1" || e.key === "ArrowLeft") answer(false);
+  else if (e.key === "2" || e.key === "ArrowRight") answer(true);
+  else if (e.key === "ArrowUp") { e.preventDefault(); if (showsEnglishFirst() || flipped) speak(); }
 });
+
+// ---------- theme ----------
+function effectiveTheme() {
+  return document.documentElement.dataset.theme ||
+    (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
+}
+function updateThemeButton() { $("btnTheme").textContent = effectiveTheme() === "dark" ? "☀️" : "🌙"; }
+$("btnTheme").onclick = () => {
+  const next = effectiveTheme() === "dark" ? "light" : "dark";
+  document.documentElement.dataset.theme = next;
+  try { localStorage.setItem("fc_theme_v1", next); } catch {}
+  updateThemeButton();
+};
+matchMedia("(prefers-color-scheme: dark)").addEventListener("change", updateThemeButton);
+updateThemeButton();
 
 function goHome() { show("home"); renderStats(); }
 $("btnHome").onclick = goHome;
 $("btnBack").onclick = goHome;
 
 // ---------- progress export / import ----------
-$("btnExport").onclick = () => {
-  const blob = new Blob([JSON.stringify({ progress, settings }, null, 1)], { type: "application/json" });
+$("btnExport").onclick = async () => {
+  const text = JSON.stringify({ version: 1, updatedAt: Date.now(), progress, settings }, null, 1);
+  // Chrome / Edge: a save dialog that remembers the last folder (the "id"), so after the
+  // first time it opens in the project folder and overwrites progress.json.
+  if (window.showSaveFilePicker) {
+    try {
+      const handle = await showSaveFilePicker({
+        id: "flashcards-progress",
+        suggestedName: "progress.json",
+        types: [{ description: "JSON", accept: { "application/json": [".json"] } }],
+      });
+      const w = await handle.createWritable();
+      await w.write(text); await w.close();
+      unsaved = false;
+      return;
+    } catch (err) {
+      if (err.name === "AbortError") return; // dialog cancelled
+    }
+  }
+  // Other browsers: a normal download (goes to the browser's download folder).
   const a = document.createElement("a");
-  a.href = URL.createObjectURL(blob);
-  a.download = `flashcards-progress-${today()}.json`;
+  a.href = URL.createObjectURL(new Blob([text], { type: "application/json" }));
+  a.download = "progress.json";
   a.click(); URL.revokeObjectURL(a.href);
+  unsaved = false;
 };
 $("btnImport").onclick = () => $("fileImport").click();
 $("fileImport").onchange = async e => {
@@ -411,8 +618,10 @@ $("fileImport").onchange = async e => {
     if (!data.progress) throw new Error("This is not a progress file");
     if (!confirm("Replace the current progress with the imported one?")) return;
     progress = data.progress; lsSet(LS_PROGRESS, progress);
-    if (data.settings) { settings = Object.assign(settings, data.settings); lsSet(LS_SETTINGS, settings); }
-    $("direction").value = settings.direction; $("newPerDay").value = settings.newPerDay;
+    if (data.settings) { settings = Object.assign(settings, data.settings); saveSettings(); }
+    Object.keys(progress).forEach(id => cloudQueue(id));
+    $("direction").value = settings.direction; $("newPerDay").value = settings.newPerDay; $("newOrder").value = settings.newOrder;
+    unsaved = false;
     if (cards.length) { fillTopics(); renderStats(); }
   } catch (err) { alert("Could not import: " + err.message); }
   e.target.value = "";
@@ -422,7 +631,139 @@ function escapeHtml(s) {
   return String(s).replace(/[&<>"']/g, ch => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch]));
 }
 
+// ---------- cloud sync: Firebase (Google sign-in + Firestore) ----------
+// One document per user: users/{uid} = { progress: {cardId: {box, due, seen, at}}, settings, updatedAt }.
+// Only changed cards are written (setDoc with merge), and remote changes are merged card by card,
+// so two devices can be used at the same time.
+const FB_URL = "https://www.gstatic.com/firebasejs/13.5.1/";
+let fb = null, cloudUser = null, cloudDoc = null, cloudTimer = null, unsubDoc = null;
+const cloudDirty = new Set();
+let cloudSettingsDirty = false;
+
+function cloudStatus(text) { $("cloudStatus").textContent = text; }
+
+async function cloudInit() {
+  const btn = $("btnCloud");
+  if (!window.FIREBASE_CONFIG) return; // not configured: offline-only, button stays hidden
+  btn.classList.remove("hidden");
+  if (location.protocol === "file:") {
+    btn.disabled = true;
+    btn.title = "Cloud sync works when the page is opened from GitHub Pages or localhost, not as a local file";
+    return;
+  }
+  try {
+    const [app, auth, fs] = await Promise.all([
+      import(FB_URL + "firebase-app.js"), import(FB_URL + "firebase-auth.js"), import(FB_URL + "firebase-firestore.js"),
+    ]);
+    const a = app.initializeApp(window.FIREBASE_CONFIG);
+    fb = { auth: auth.getAuth(a), db: fs.getFirestore(a), authApi: auth, fs };
+    auth.onAuthStateChanged(fb.auth, onCloudUser);
+  } catch (err) {
+    btn.disabled = true;
+    cloudStatus("Cloud sync is unavailable: " + err.message);
+  }
+}
+
+$("btnCloud").onclick = async () => {
+  if (!fb) return;
+  const { authApi } = fb;
+  try {
+    if (cloudUser) {
+      if (!confirm("Sign out? Progress stays in this browser, but will no longer sync.")) return;
+      await cloudFlush();
+      await authApi.signOut(fb.auth);
+    } else {
+      await authApi.signInWithPopup(fb.auth, new authApi.GoogleAuthProvider());
+    }
+  } catch (err) {
+    if (!["auth/popup-closed-by-user", "auth/cancelled-popup-request"].includes(err.code)) alert("Sign-in failed: " + err.message);
+  }
+};
+
+function onCloudUser(user) {
+  cloudUser = user;
+  if (unsubDoc) { unsubDoc(); unsubDoc = null; }
+  const btn = $("btnCloud");
+  if (!user) {
+    cloudDoc = null;
+    btn.textContent = "Sign in";
+    btn.title = "Sign in with Google to sync progress between devices";
+    cloudStatus("");
+    return;
+  }
+  btn.textContent = "Sign out";
+  btn.title = "Signed in as " + (user.email || user.uid);
+  cloudStatus("Syncing…");
+  const { fs } = fb;
+  cloudDoc = fs.doc(fb.db, "users", user.uid);
+  let first = true;
+  unsubDoc = fs.onSnapshot(cloudDoc, snap => {
+    const data = snap.data() || {};
+    applyRemote(data);
+    if (first) { first = false; pushNewer(data); }
+    if (!snap.metadata.hasPendingWrites) cloudStatus("Synced · " + (user.email || ""));
+  }, err => cloudStatus("Cloud sync error: " + err.message));
+}
+
+// Take what is newer in the cloud.
+function applyRemote(data) {
+  if (data.progress && typeof data.progress === "object") {
+    progress = mergeProgress(progress, data.progress);
+    lsSet(LS_PROGRESS, progress);
+  }
+  if (data.settings && (data.settings.at || 0) > (settings.at || 0)) {
+    settings = Object.assign(settings, data.settings);
+    lsSet(LS_SETTINGS, settings);
+  }
+  unsaved = false;
+  if (!$("home").classList.contains("hidden")) applySettingsToControls();
+}
+
+// After sign-in, send what is newer in this browser.
+function pushNewer(data) {
+  const remote = data.progress || {};
+  for (const [id, rec] of Object.entries(progress)) {
+    if (!remote[id] || (rec.at || 0) > (remote[id].at || 0)) cloudDirty.add(id);
+  }
+  if (!data.settings || (settings.at || 0) > (data.settings.at || 0)) cloudSettingsDirty = true;
+  cloudFlush();
+}
+
+// cloudQueue(id): a card changed; cloudQueue(): settings changed. Writes are batched for 1.5 s.
+function cloudQueue(id) {
+  if (!cloudUser) return;
+  if (id) cloudDirty.add(id); else cloudSettingsDirty = true;
+  clearTimeout(cloudTimer);
+  cloudTimer = setTimeout(cloudFlush, 1500);
+}
+
+async function cloudFlush() {
+  clearTimeout(cloudTimer); cloudTimer = null;
+  if (!cloudUser || !cloudDoc || (!cloudDirty.size && !cloudSettingsDirty)) return;
+  const ids = [...cloudDirty], withSettings = cloudSettingsDirty;
+  cloudDirty.clear(); cloudSettingsDirty = false;
+  const patch = { updatedAt: Date.now() };
+  if (ids.length) {
+    patch.progress = {};
+    for (const id of ids) if (progress[id]) patch.progress[id] = progress[id];
+  }
+  if (withSettings) patch.settings = settings;
+  cloudStatus("Syncing…");
+  try {
+    await fb.fs.setDoc(cloudDoc, patch, { merge: true });
+    cloudStatus("Synced · " + (cloudUser.email || ""));
+  } catch (err) {
+    ids.forEach(id => cloudDirty.add(id));
+    if (withSettings) cloudSettingsDirty = true;
+    cloudStatus("Not synced yet: " + err.message);
+  }
+}
+
+// Send pending changes when the tab is hidden or closed.
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") cloudFlush(); });
+
 init();
+cloudInit();
 </script>
 </body>
 </html>
